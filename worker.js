@@ -1,5 +1,5 @@
 const ALLOWED_ORIGINS = new Set(["https://ptremasov.github.io"]);
-const MODEL = "gemini-2.5-flash-lite";
+const MODEL = "gemini-3.5-flash-lite";
 const cors = origin => ({
   "Access-Control-Allow-Origin": origin,
   "Access-Control-Allow-Methods": "POST, OPTIONS",
