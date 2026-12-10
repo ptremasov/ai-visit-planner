@@ -141,7 +141,7 @@ button:active{transform:translateY(1px)}
 </style><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script></head><body><header class="top"><div class="brand"><b>МИРАТОРГ</b> · Планировщик посещений</div><div class="tag">ПЛАНИРОВЩИК · ЕДИНЫЙ ИНТЕРФЕЙС</div></header><main class="wrap"><div class="notice"><b>Важно:</b> прототип не выдаёт разрешение на посещение. Он показывает исходные карантинные значения и выявляет места, требующие проверки. Перед рабочим применением необходимо утвердить трактовку матрицы, актуальность статусов и специальные правила.</div><section class="ai-panel" aria-label="ИИ-помощник">
  <div class="ai-head"><div class="ai-mark">AI</div><div><div class="ai-title">ИИ-помощник по командировкам</div><div class="ai-sub">Опиши поездку обычным языком. Помощник выделит площадки, время, ночёвку и ограничения.</div></div></div>
  <div class="ai-chips"><span class="ai-chip">Маршрут по нескольким дням</span><span class="ai-chip">Гостиница и бюджет</span><span class="ai-chip">Биобезопасность</span></div>
- <div class="field" style="margin-top:10px"><label for="aiAccessCode">Личный код доступа к ИИ</label><input id="aiAccessCode" type="password" autocomplete="current-password" placeholder="Код, который зададим в настройках"></div><div class="ai-chat"><textarea id="aiRequest" placeholder="Например: Еду из Белгорода. К 08:00 заеду в офис в Строителе, затем на Косуличи. Ночуем в Орле, гостиница до 5 000 рублей. На следующий день Семенково, Моховое, Новосёлки и домой."></textarea><button id="aiParseBtn">Разобрать поездку</button></div>
+ <div class="ai-chat"><textarea id="aiRequest" placeholder="Например: Еду из Белгорода. К 08:00 заеду в офис в Строителе, затем на Косуличи. Ночуем в Орле, гостиница до 5 000 рублей. На следующий день Семенково, Моховое, Новосёлки и домой."></textarea><button id="aiParseBtn">Разобрать поездку</button></div>
  <div class="ai-result" id="aiResult" aria-live="polite"></div>
  <div class="small" style="margin-top:8px">Первый интерфейс: пока работает локальное распознавание названий из базы. Подключение языковой модели, навигатора с пробками и поиска гостиниц будет следующим этапом. Автоматический допуск на площадки не формируется.</div>
 </section>
@@ -640,12 +640,10 @@ const AI_API_URL='https://ai-visit-planner.tdenisova2020.workers.dev/plan';
 async function aiParseTrip(){
  const raw=($('aiRequest')?.value||'').trim(),box=$('aiResult');
  if(!raw){box.style.display='block';box.textContent='Напиши описание поездки.';return}
- const accessCode=($('aiAccessCode')?.value||'').trim();
- if(!accessCode){box.style.display='block';box.textContent='Введи личный код доступа к ИИ. Его зададим в настройках Worker.';return}
  const btn=$('aiParseBtn');btn.disabled=true;btn.textContent='ИИ анализирует поездку…';box.style.display='block';box.textContent='Отправляю запрос. Проверяю названия площадок по базе…';
  try{
   const catalog=(DB.objects||[]).map(o=>({id:String(o.id),name:String(o.name||''),region:String(o.region||''),category:String(o.bio_category||o.direction||'')}));
-  const r=await fetch(AI_API_URL,{method:'POST',headers:{'Content-Type':'application/json','X-App-Code':accessCode},body:JSON.stringify({request:raw,today:new Date().toISOString().slice(0,10),facilities:catalog})});
+  const r=await fetch(AI_API_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request:raw,today:new Date().toISOString().slice(0,10),facilities:catalog})});
   const payload=await r.json().catch(()=>({error:'Сервер вернул не JSON.'}));if(!r.ok)throw new Error(payload.error||('Ошибка сервера '+r.status));
   const plan=payload.plan||payload,byId=new Map((DB.objects||[]).map(o=>[String(o.id),o])),days=Array.isArray(plan.days)?plan.days:[],questions=Array.isArray(plan.questions)?plan.questions:[];
   const safeDate=s=>/^20\d{2}-\d{2}-\d{2}$/.test(String(s||''));
