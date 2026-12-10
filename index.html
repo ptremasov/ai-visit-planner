@@ -565,7 +565,7 @@ async function buildRoutes(){
    if(!dayItems.length)continue;
    const overnightPoint=getTripOvernightPoint();
    const dayStart=(di>0&&overnightPoint)?overnightPoint:start;
-   const dayFinish=(overnightPoint)?overnightPoint:start;
+   const dayFinish=(overnightPoint&&di<dates.length-1)?overnightPoint:start;
    let proposed=dayItems.slice(),note='';
    if(dayItems.length>1){
     try{
@@ -594,7 +594,7 @@ async function buildRoutes(){
    let firstDeparture=departure?toMinutes(departure):null;
    if(firstDeparture===null&&target!==null)firstDeparture=target-(travelMins[0]||0)-buffer;
    let cursor=firstDeparture===null?null:firstDeparture+(travelMins[0]||0),timeline=[];
-   proposed.forEach((v,i)=>{const arrival=cursor,stay=Math.max(15,Number(v.duration||60)),leave=arrival===null?null:arrival+stay;timeline.push({arrival,leave});if(leave!==null)cursor=leave+(travelMins[i+1]||0)});
+   proposed.forEach((v,i)=>{const arrival=cursor,stay=Math.max(15,Number(v.duration||60)),leave=arrival===null?null:arrival+stay;timeline.push({arrival,leave});if(leave!==null)cursor=leave+(travelMins[i+1]||0)+(i<proposed.length-1?10:0)});
    const finalArrival=cursor;let timeHtml='';
    if(timeline.length&&timeline[0].arrival!==null){
     const targetMet=target===null||timeline[0].arrival<=target;
