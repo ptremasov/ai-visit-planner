@@ -3,7 +3,7 @@ const MODEL = "gemini-3.5-flash-lite";
 const cors = origin => ({
   "Access-Control-Allow-Origin": origin,
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, X-App-Code",
   "Access-Control-Max-Age": "86400",
   "Vary": "Origin"
 });
@@ -14,6 +14,8 @@ export default {
   if(!ALLOWED_ORIGINS.has(origin))return json({error:"Недопустимый источник запроса."},403,origin);
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors(origin)});
   if(request.method!=="POST")return json({error:"Разрешён только POST."},405,origin);
+  if(!env.APP_ACCESS_CODE)return json({error:"На сервере не настроен APP_ACCESS_CODE. Добавь его в Cloudflare Secrets."},503,origin);
+  if(request.headers.get("X-App-Code")!==env.APP_ACCESS_CODE)return json({error:"Неверный код доступа к ИИ."},401,origin);
   if(!env.GEMINI_API_KEY)return json({error:"На сервере не настроен ключ Gemini."},503,origin);
   let body;try{body=await request.json()}catch{return json({error:"Некорректный JSON запроса."},400,origin)}
   const userRequest=String(body.request||"").trim(),facilities=Array.isArray(body.facilities)?body.facilities.slice(0,600):[];
