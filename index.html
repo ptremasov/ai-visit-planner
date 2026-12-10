@@ -141,7 +141,7 @@ button:active{transform:translateY(1px)}
 </style><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script></head><body><header class="top"><div class="brand"><b>МИРАТОРГ</b> · Планировщик посещений</div><div class="tag">ПЛАНИРОВЩИК · ЕДИНЫЙ ИНТЕРФЕЙС</div></header><main class="wrap"><div class="notice"><b>Важно:</b> прототип не выдаёт разрешение на посещение. Он показывает исходные карантинные значения и выявляет места, требующие проверки. Перед рабочим применением необходимо утвердить трактовку матрицы, актуальность статусов и специальные правила.</div><section class="ai-panel" aria-label="ИИ-помощник">
  <div class="ai-head"><div class="ai-mark">AI</div><div><div class="ai-title">ИИ-помощник по командировкам</div><div class="ai-sub">Опиши поездку обычным языком. Помощник выделит площадки, время, ночёвку и ограничения.</div></div></div>
  <div class="ai-chips"><span class="ai-chip">Маршрут по нескольким дням</span><span class="ai-chip">Гостиница и бюджет</span><span class="ai-chip">Биобезопасность</span></div>
- <div class="ai-chat"><textarea id="aiRequest" placeholder="Например: Еду из Белгорода. К 08:00 заеду в офис в Строителе, затем на Косуличи. Ночуем в Орле, гостиница до 5 000 рублей. На следующий день Семенково, Моховое, Новосёлки и домой."></textarea><button id="aiParseBtn">Разобрать поездку</button></div>
+ <div class="field" style="margin-top:10px"><label for="aiAccessCode">Личный код доступа к ИИ</label><input id="aiAccessCode" type="password" autocomplete="current-password" placeholder="Код, который зададим в настройках"></div><div class="ai-chat"><textarea id="aiRequest" placeholder="Например: Еду из Белгорода. К 08:00 заеду в офис в Строителе, затем на Косуличи. Ночуем в Орле, гостиница до 5 000 рублей. На следующий день Семенково, Моховое, Новосёлки и домой."></textarea><button id="aiParseBtn">Разобрать поездку</button></div>
  <div class="ai-result" id="aiResult" aria-live="polite"></div>
  <div class="small" style="margin-top:8px">Первый интерфейс: пока работает локальное распознавание названий из базы. Подключение языковой модели, навигатора с пробками и поиска гостиниц будет следующим этапом. Автоматический допуск на площадки не формируется.</div>
 </section>
@@ -636,79 +636,31 @@ function renderObjectsMap(){
 }
 $('objectMapSearch').oninput=renderObjectsMap;$('objectMapCategory').onchange=renderObjectsMap;$('objectMapShowAll').onclick=()=>{$('objectMapSearch').value='';$('objectMapCategory').value='';renderObjectsMap()};
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));['planner','catalog','rules','map'].forEach(t=>$(t).classList.toggle('hide',t!==b.dataset.tab));if(b.dataset.tab==='map')renderObjectsMap()});$('searchBtn').onclick=doSearch;$('search').onkeydown=e=>{if(e.key==='Enter')doSearch()};$('search').oninput=doSearch;$('catalogBtn').onclick=doCatalog;$('catalogSearch').onkeydown=e=>{if(e.key==='Enter')doCatalog()};$('catalogSearch').oninput=doCatalog;['workStart','workEnd','timeMode','startType','startName','startLat','startLon'].forEach(id=>$(id)?.addEventListener('change',()=>{invalidateRoutes();render()}));$('newPlan').onclick=()=>{visits=[];invalidateRoutes();$('routeInfo').textContent='Новый план. Добавь площадки и построй маршрут.';render()};
-function aiParseTrip(){
+const AI_API_URL='https://YOUR-WORKER.workers.dev/plan';
+async function aiParseTrip(){
  const raw=($('aiRequest')?.value||'').trim(),box=$('aiResult');
- if(!raw){box.style.display='block';box.innerHTML='<b>Напиши описание поездки.</b>';return}
- const norm=v=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
- const lower=norm(raw),objects=DB.objects||[];
- const findObject=(predicate)=>objects.find(predicate)||null;
- const aliases=[
-  {key:'office',re:/строител[а-я]*/i,find:()=>findObject(o=>norm(o.name)==='офис строитель')},
-  {key:'kos',re:/косул[а-я]*/i,find:()=>findObject(o=>norm(o.name).startsWith('косуличи')&&norm(o.region).includes('орлов'))},
-  {key:'sem',re:/семенков[а-я]*/i,find:()=>findObject(o=>norm(o.name).startsWith('семенково')&&norm(o.region).includes('орлов'))},
-  {key:'mokh',re:/мохов[а-я]*/i,find:()=>findObject(o=>norm(o.name).startsWith('моховое')&&norm(o.region).includes('орлов'))},
-  {key:'nov',re:/новоселк[а-я]*/i,find:()=>findObject(o=>norm(o.name)==='новоселки зц'&&norm(o.region).includes('орлов'))}
- ];
- const startMatch=raw.match(/(?:из|стартую из|выезжаю из)\s+([А-ЯЁа-яё-]+)/i);
- const officeTime=raw.match(/(?:офис[\s\S]{0,35}?(?:к|до)\s*(\d{1,2}:\d{2})|(?:к|до)\s*(\d{1,2}:\d{2})[\s\S]{0,25}?офис)/i);
- const hotelBudget=raw.match(/(?:гостиниц\w*|отел\w*)[\s\S]{0,60}?(?:до|бюджет|за)\s*(\d[\d\s]*)\s*(?:₽|руб\w*)?/i);
- const hotelCity=raw.match(/(?:ночев\w*|гостиниц\w*|отел\w*)[\s\S]{0,80}?(?:в|во)\s+([А-ЯЁа-яё-]+)/i);
- const dateMatch=raw.match(/\b(?:\d{1,2}[./-]\d{1,2}[./-]20\d{2}|20\d{2}-\d{2}-\d{2})\b/);
- const returnTime=raw.match(/(?:вернут\w* домой|домой|возвращен\w* домой)[\s\S]{0,35}?(?:к|до|не позднее)\s*(\d{1,2}:\d{2})/i);
- const segments=raw.split(/на следующий день|на второй день|на следующий день планирую|затем на следующий день/i);
- const parseStops=(segment)=>{
-  const found=[];
-  aliases.forEach(a=>{
-   const m=a.re.exec(segment);
-   if(m){
-    const o=a.find();
-    if(o)found.push({pos:m.index,obj:o,key:a.key});
-   }
-  });
-  return found.sort((a,b)=>a.pos-b.pos).map(x=>x.obj);
- };
- const day1=parseStops(segments[0]||raw),day2=segments.length>1?parseStops(segments.slice(1).join(' ')):[];
- const stopLine=list=>list.length?'<ol>'+list.map(o=>'<li>'+esc(o.name)+' · '+esc(o.region||'регион не указан')+(o.group?' · '+esc(o.group):'')+'</li>').join('')+'</ol>':'<i>Площадки не распознаны.</i>';
- const missing=[];
- if(!startMatch)missing.push('город отправления');
- if(!officeTime)missing.push('время обязательного прибытия в офис (если офис нужен)');
- if(!dateMatch)missing.push('дату поездки');
- if(!hotelCity)missing.push('город ночёвки');
- if(!hotelBudget)missing.push('бюджет гостиницы');
- if(!returnTime)missing.push('желаемое время возвращения домой');
- const lines=['<b>Черновик поездки</b>'];
- lines.push('<b>Старт:</b> '+(startMatch?esc(startMatch[1]):'не определён')+'.');
- if(day1.length)lines.push('<b>День 1:</b>'+stopLine(day1));
- if(hotelCity)lines.push('<b>Ночёвка:</b> '+esc(hotelCity[1])+'.');
- if(hotelBudget)lines.push('<b>Бюджет гостиницы:</b> до '+esc(hotelBudget[1].replace(/\s/g,''))+' ₽ за ночь.');
- if(day2.length)lines.push('<b>День 2:</b>'+stopLine(day2));
- if(officeTime)lines.push('<b>Офис:</b> обязательное прибытие к '+esc(officeTime[1]||officeTime[2])+'.');
- if(returnTime)lines.push('<b>Возвращение домой:</b> не позднее '+esc(returnTime[1])+'.');
- if(dateMatch)lines.push('<b>Дата:</b> '+esc(dateMatch[0])+'.');
- if(missing.length)lines.push('<b>Нужно уточнить перед расчётом:</b><ul>'+missing.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>');
- const all=[...day1,...day2];
- const known=all.length>0;
- lines.push('<div class="small">Порядок остановок сохраняется. Повторное посещение Косуличей в разные дни считается отдельным визитом. Пока это разбор текста, а не готовый маршрут: время дороги, гостиницу и ограничения биобезопасности нужно рассчитать отдельно.</div>');
- box.innerHTML=lines.join('<br>');box.style.display='block';
- const add=$('aiAddFound');if(add)add.remove();
- if(known&&dateMatch){
-  const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.style.marginTop='8px';btn.textContent='Добавить распознанные площадки в план';
-  btn.onclick=()=>{
-   const baseDate=$('startDate')?.value||'';
-   let added=0;
-   const addDay=(list,date)=>list.forEach(o=>{
-    if(!visits.some(v=>v.id===o.id&&v.date===date)){visits.push({id:o.id,date,zone:'Чистая зона',duration:60,reason:'Добавлено из ИИ-черновика поездки'});added++}
-   });
-   const parsed=dateMatch[0],parts=parsed.includes('-')?parsed.split('-'):[];
-   let d1=parts.length===3?parsed:baseDate;
-   let d2=d1;
-   if(d1){const dt=new Date(d1+'T12:00:00');dt.setDate(dt.getDate()+1);d2=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');}
-   addDay(day1,d1);addDay(day2,d2);autoUnscheduled=[];invalidateRoutes();render();btn.textContent='Добавлено площадок: '+added;btn.disabled=true;
-  };
-  box.appendChild(btn);
- }
+ if(!raw){box.style.display='block';box.textContent='Напиши описание поездки.';return}
+ const accessCode=($('aiAccessCode')?.value||'').trim();
+ if(!accessCode){box.style.display='block';box.textContent='Введи личный код доступа к ИИ. Его зададим в настройках Worker.';return}
+ const btn=$('aiParseBtn');btn.disabled=true;btn.textContent='ИИ анализирует поездку…';box.style.display='block';box.textContent='Отправляю запрос. Проверяю названия площадок по базе…';
+ try{
+  const catalog=(DB.objects||[]).map(o=>({id:String(o.id),name:String(o.name||''),region:String(o.region||''),category:String(o.bio_category||o.direction||'')}));
+  const r=await fetch(AI_API_URL,{method:'POST',headers:{'Content-Type':'application/json','X-App-Code':accessCode},body:JSON.stringify({request:raw,today:new Date().toISOString().slice(0,10),facilities:catalog})});
+  const payload=await r.json().catch(()=>({error:'Сервер вернул не JSON.'}));if(!r.ok)throw new Error(payload.error||('Ошибка сервера '+r.status));
+  const plan=payload.plan||payload,byId=new Map((DB.objects||[]).map(o=>[String(o.id),o])),days=Array.isArray(plan.days)?plan.days:[],questions=Array.isArray(plan.questions)?plan.questions:[];
+  const safeDate=s=>/^20\d{2}-\d{2}-\d{2}$/.test(String(s||''));
+  const dayHtml=days.map((day,i)=>{const ids=Array.isArray(day.facility_ids)?day.facility_ids:[],names=ids.map(id=>byId.get(String(id))).filter(Boolean);return '<div style="margin:9px 0"><b>День '+(i+1)+' · '+esc(day.date||'дата не определена')+'</b><ol>'+names.map(o=>'<li>'+esc(o.name)+' · '+esc(o.region||'')+'</li>').join('')+'</ol></div>'}).join('');
+  const meta=[];if(plan.start_city)meta.push('<b>Старт:</b> '+esc(plan.start_city));if(plan.start_time)meta.push('<b>Время:</b> '+esc(plan.start_time));if(plan.overnight_city)meta.push('<b>Ночёвка:</b> '+esc(plan.overnight_city));if(Number(plan.hotel_budget_rub)>0)meta.push('<b>Бюджет гостиницы:</b> до '+esc(String(plan.hotel_budget_rub))+' ₽');if(plan.return_deadline)meta.push('<b>Возвращение:</b> '+esc(plan.return_deadline));
+  box.innerHTML='<b>Черновик поездки от ИИ</b><div style="margin:8px 0">'+esc(plan.summary||'Проверь распознанные параметры.')+'</div>'+meta.join('<br>')+dayHtml+(questions.length?'<b>Нужно уточнить:</b><ul>'+questions.map(q=>'<li>'+esc(q)+'</li>').join('')+'</ul>':'')+'<div class="small">ИИ разбирает запрос. Дорожное время и биобезопасность проверяются отдельными функциями планировщика.</div>';
+  const old=$('aiAddFound');if(old)old.remove();
+  const valid=days.flatMap(day=>(Array.isArray(day.facility_ids)?day.facility_ids:[]).filter(id=>byId.has(String(id))).map(id=>({id:String(id),date:String(day.date||'')}))).filter(x=>safeDate(x.date));
+  if(valid.length){const add=document.createElement('button');add.id='aiAddFound';add.type='button';add.className='secondary';add.style.marginTop='10px';add.textContent='Добавить распознанные площадки в план';add.onclick=()=>{let n=0;valid.forEach(x=>{if(!visits.some(v=>String(v.id)===x.id&&v.date===x.date)){visits.push({id:x.id,date:x.date,zone:'Чистая зона',duration:60,reason:'Добавлено из ИИ-плана'});n++}});autoUnscheduled=[];invalidateRoutes();render();add.textContent='Добавлено площадок: '+n;add.disabled=true};box.appendChild(add)}
+ }catch(e){box.textContent='Не удалось обратиться к ИИ: '+e.message+'. Проверь адрес Worker, код доступа и настройки API.'}
+ finally{btn.disabled=false;btn.textContent='Разобрать поездку'}
 }
 $('aiParseBtn')?.addEventListener('click',aiParseTrip);
+$('aiRequest')?.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter')aiParseTrip()});
+
 $('aiRequest')?.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter')aiParseTrip()});
 doSearch();doCatalog();
 </script></body></html>
