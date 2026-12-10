@@ -636,7 +636,7 @@ function renderObjectsMap(){
 }
 $('objectMapSearch').oninput=renderObjectsMap;$('objectMapCategory').onchange=renderObjectsMap;$('objectMapShowAll').onclick=()=>{$('objectMapSearch').value='';$('objectMapCategory').value='';renderObjectsMap()};
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));['planner','catalog','rules','map'].forEach(t=>$(t).classList.toggle('hide',t!==b.dataset.tab));if(b.dataset.tab==='map')renderObjectsMap()});$('searchBtn').onclick=doSearch;$('search').onkeydown=e=>{if(e.key==='Enter')doSearch()};$('search').oninput=doSearch;$('catalogBtn').onclick=doCatalog;$('catalogSearch').onkeydown=e=>{if(e.key==='Enter')doCatalog()};$('catalogSearch').oninput=doCatalog;['workStart','workEnd','timeMode','startType','startName','startLat','startLon'].forEach(id=>$(id)?.addEventListener('change',()=>{invalidateRoutes();render()}));$('newPlan').onclick=()=>{visits=[];invalidateRoutes();$('routeInfo').textContent='Новый план. Добавь площадки и построй маршрут.';render()};
-const AI_API_URL='https://YOUR-WORKER.workers.dev/plan';
+const AI_API_URL='https://ai-visit-planner.tdenisova2020.workers.dev/plan';
 async function aiParseTrip(){
  const raw=($('aiRequest')?.value||'').trim(),box=$('aiResult');
  if(!raw){box.style.display='block';box.textContent='Напиши описание поездки.';return}
