@@ -1,0 +1,51 @@
+name: Validate planner
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check embedded JavaScript syntax
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const open = html.lastIndexOf('<script>');
+          const close = html.indexOf('</script>', open);
+          if (open < 0 || close < 0) throw new Error('Inline application script not found');
+          const script = html.slice(open + 8, close);
+          fs.writeFileSync('/tmp/planner.js', script);
+          NODE
+          node --check /tmp/planner.js
+      - name: Validate data integrity
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const assert = require('assert');
+          const db = JSON.parse(fs.readFileSync('data.json', 'utf8'));
+          assert(Array.isArray(db.objects), 'objects must be an array');
+          assert.strictEqual(db.objects.length, 413, 'Unexpected object count');
+          const ids = db.objects.map(x => x.id);
+          assert.strictEqual(new Set(ids).size, ids.length, 'Duplicate object IDs');
+          for (const o of db.objects) {
+            assert(String(o.name || '').trim(), 'Object without a name: ' + o.id);
+            assert(Number.isFinite(Number(o.lat)) && Number(o.lat) >= -90 && Number(o.lat) <= 90, 'Invalid latitude: ' + o.id);
+            assert(Number.isFinite(Number(o.lon)) && Number(o.lon) >= -180 && Number(o.lon) <= 180, 'Invalid longitude: ' + o.id);
+          }
+          const rows = Object.keys(db.matrix || {});
+          assert.strictEqual(rows.length, 13, 'Expected 13 matrix rows');
+          for (const row of rows) {
+            assert.strictEqual(Object.keys(db.matrix[row]).length, 13, 'Matrix row is not 13 columns: ' + row);
+            for (const col of rows) assert(Object.prototype.hasOwnProperty.call(db.matrix[row], col), 'Missing matrix cell: ' + row + ' -> ' + col);
+          }
+          assert.strictEqual(db.special_rules.length, 11, 'Expected 11 special rules');
+          console.log('Validated 413 objects, unique IDs, coordinates, 13x13 matrix and 11 special rules.');
+          NODE
