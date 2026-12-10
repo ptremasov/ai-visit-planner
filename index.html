@@ -640,48 +640,73 @@ function aiParseTrip(){
  const raw=($('aiRequest')?.value||'').trim(),box=$('aiResult');
  if(!raw){box.style.display='block';box.innerHTML='<b>Напиши описание поездки.</b>';return}
  const norm=v=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
- const textNorm=norm(raw),tokens=textNorm.split(/\\s+/).filter(t=>t.length>=4);
- const hasRegionOrel=/орловск|орле|орел/i.test(raw);
+ const lower=norm(raw),objects=DB.objects||[];
+ const findObject=(predicate)=>objects.find(predicate)||null;
  const aliases=[
-  {re:/строител[а-я]*/i,match:o=>norm(o.name)==='офис строитель'},
-  {re:/семенков[а-я]*/i,match:o=>norm(o.name).startsWith('семенково')&&norm(o.region).includes('орлов')},
-  {re:/мохов[а-я]*/i,match:o=>norm(o.name).startsWith('моховое')&&norm(o.region).includes('орлов')},
-  {re:/новоселк[а-я]*/i,match:o=>norm(o.name)==='новоселки зц'&&norm(o.region).includes('орлов')&&hasRegionOrel},
-  {re:/косул[а-я]*/i,match:o=>norm(o.name).startsWith('косуличи')&&norm(o.region).includes('орлов')}
+  {key:'office',re:/строител[а-я]*/i,find:()=>findObject(o=>norm(o.name)==='офис строитель')},
+  {key:'kos',re:/косул[а-я]*/i,find:()=>findObject(o=>norm(o.name).startsWith('косуличи')&&norm(o.region).includes('орлов'))},
+  {key:'sem',re:/семенков[а-я]*/i,find:()=>findObject(o=>norm(o.name).startsWith('семенково')&&norm(o.region).includes('орлов'))},
+  {key:'mokh',re:/мохов[а-я]*/i,find:()=>findObject(o=>norm(o.name).startsWith('моховое')&&norm(o.region).includes('орлов'))},
+  {key:'nov',re:/новоселк[а-я]*/i,find:()=>findObject(o=>norm(o.name)==='новоселки зц'&&norm(o.region).includes('орлов'))}
  ];
- const selected=new Map();
- aliases.forEach(a=>{if(a.re.test(raw)){const o=DB.objects.find(a.match);if(o)selected.set(o.id,o)}});
- // Дополнительный поиск по коротким формам названий. Общие слова вроде «офис» намеренно не используются без уточнения.
- DB.objects.forEach(o=>{
-  const nameTokens=norm(o.name).split(/\\s+/);
-  const match=tokens.some(t=>t.length>=5&&nameTokens.some(n=>n.startsWith(t)||t.startsWith(n)));
-  if(match&&!selected.has(o.id))selected.set(o.id,o);
- });
- const unique=[...selected.values()];
  const startMatch=raw.match(/(?:из|стартую из|выезжаю из)\s+([А-ЯЁа-яё-]+)/i);
- const hotelMatch=raw.match(/(?:гостиниц\w*|отел\w*)[\s\S]{0,50}?(?:до|бюджет|за)\s*(\d[\d\s]*)\s*(?:₽|руб\w*)?/i);
- const timeMatch=raw.match(/(?:к|до)\s*(\d{1,2}:\d{2})/);
- const overnight=raw.match(/(?:ночев\w*|остан\w* на ночь|гостиниц\w*|отел\w*)[\s\S]{0,70}?(?:в|во)\s+([А-ЯЁа-яё-]+)/i);
- const lines=['<b>Что удалось распознать:</b>'];
- if(startMatch)lines.push('Точка отправления: <b>'+esc(startMatch[1])+'</b>.');
- if(timeMatch)lines.push('Временное ограничение: <b>'+esc(timeMatch[1])+'</b> (нужно уточнить, к какому событию относится).');
- if(overnight)lines.push('Город ночёвки: <b>'+esc(overnight[1])+'</b>.');
- if(hotelMatch)lines.push('Бюджет гостиницы: <b>'+esc(hotelMatch[1].replace(/\s/g,''))+' ₽</b>.');
- lines.push('Площадки из базы:');
- if(unique.length)lines.push('<ul>'+unique.map(o=>'<li>'+esc(o.name)+' · '+esc(o.group||'группа не назначена')+'</li>').join('')+'</ul>');
- else lines.push('Совпадений с названиями в каталоге не найдено.');
+ const officeTime=raw.match(/(?:офис[\s\S]{0,35}?(?:к|до)\s*(\d{1,2}:\d{2})|(?:к|до)\s*(\d{1,2}:\d{2})[\s\S]{0,25}?офис)/i);
+ const hotelBudget=raw.match(/(?:гостиниц\w*|отел\w*)[\s\S]{0,60}?(?:до|бюджет|за)\s*(\d[\d\s]*)\s*(?:₽|руб\w*)?/i);
+ const hotelCity=raw.match(/(?:ночев\w*|гостиниц\w*|отел\w*)[\s\S]{0,80}?(?:в|во)\s+([А-ЯЁа-яё-]+)/i);
+ const dateMatch=raw.match(/\b(?:\d{1,2}[./-]\d{1,2}[./-]20\d{2}|20\d{2}-\d{2}-\d{2})\b/);
+ const returnTime=raw.match(/(?:вернут\w* домой|домой|возвращен\w* домой)[\s\S]{0,35}?(?:к|до|не позднее)\s*(\d{1,2}:\d{2})/i);
+ const segments=raw.split(/на следующий день|на второй день|на следующий день планирую|затем на следующий день/i);
+ const parseStops=(segment)=>{
+  const found=[];
+  aliases.forEach(a=>{
+   const m=a.re.exec(segment);
+   if(m){
+    const o=a.find();
+    if(o)found.push({pos:m.index,obj:o,key:a.key});
+   }
+  });
+  return found.sort((a,b)=>a.pos-b.pos).map(x=>x.obj);
+ };
+ const day1=parseStops(segments[0]||raw),day2=segments.length>1?parseStops(segments.slice(1).join(' ')):[];
+ const stopLine=list=>list.length?'<ol>'+list.map(o=>'<li>'+esc(o.name)+' · '+esc(o.region||'регион не указан')+(o.group?' · '+esc(o.group):'')+'</li>').join('')+'</ol>':'<i>Площадки не распознаны.</i>';
  const missing=[];
- if(!/\b20\d{2}-\d{2}-\d{2}\b/.test(raw))missing.push('даты поездки');
- if(!startMatch)missing.push('точки отправления');
- if(!timeMatch)missing.push('время обязательного прибытия');
- if(!overnight)missing.push('город ночёвки');
- if(!hotelMatch)missing.push('бюджет гостиницы');
- if(missing.length)lines.push('<b>Нужно уточнить:</b> '+missing.join(', ')+'.');
- if(unique.length)lines.push('<button type="button" id="aiAddFound" class="secondary" style="margin-top:8px">Добавить найденные площадки в текущий план</button>');
- lines.push('<div class="small">Это предварительное распознавание, не готовый маршрут. Даты, порядок посещения, офисные остановки, время в пути и карантинные интервалы нужно проверить перед построением.</div>');
+ if(!startMatch)missing.push('город отправления');
+ if(!officeTime)missing.push('время обязательного прибытия в офис (если офис нужен)');
+ if(!dateMatch)missing.push('дату поездки');
+ if(!hotelCity)missing.push('город ночёвки');
+ if(!hotelBudget)missing.push('бюджет гостиницы');
+ if(!returnTime)missing.push('желаемое время возвращения домой');
+ const lines=['<b>Черновик поездки</b>'];
+ lines.push('<b>Старт:</b> '+(startMatch?esc(startMatch[1]):'не определён')+'.');
+ if(day1.length)lines.push('<b>День 1:</b>'+stopLine(day1));
+ if(hotelCity)lines.push('<b>Ночёвка:</b> '+esc(hotelCity[1])+'.');
+ if(hotelBudget)lines.push('<b>Бюджет гостиницы:</b> до '+esc(hotelBudget[1].replace(/\s/g,''))+' ₽ за ночь.');
+ if(day2.length)lines.push('<b>День 2:</b>'+stopLine(day2));
+ if(officeTime)lines.push('<b>Офис:</b> обязательное прибытие к '+esc(officeTime[1]||officeTime[2])+'.');
+ if(returnTime)lines.push('<b>Возвращение домой:</b> не позднее '+esc(returnTime[1])+'.');
+ if(dateMatch)lines.push('<b>Дата:</b> '+esc(dateMatch[0])+'.');
+ if(missing.length)lines.push('<b>Нужно уточнить перед расчётом:</b><ul>'+missing.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>');
+ const all=[...day1,...day2];
+ const known=all.length>0;
+ lines.push('<div class="small">Порядок остановок сохраняется. Повторное посещение Косуличей в разные дни считается отдельным визитом. Пока это разбор текста, а не готовый маршрут: время дороги, гостиницу и ограничения биобезопасности нужно рассчитать отдельно.</div>');
  box.innerHTML=lines.join('<br>');box.style.display='block';
- const add=$('aiAddFound');
- if(add)add.onclick=()=>{let count=0;unique.forEach(o=>{if(!visits.some(v=>v.id===o.id)){visits.push({id:o.id,date:$('startDate').value,zone:'Чистая зона',duration:60,reason:$('purpose').value||'Поездка, добавленная через ИИ-помощник'});count++}});autoUnscheduled=[];invalidateRoutes();render();add.textContent='Добавлено площадок: '+count;add.disabled=true;};
+ const add=$('aiAddFound');if(add)add.remove();
+ if(known&&dateMatch){
+  const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.style.marginTop='8px';btn.textContent='Добавить распознанные площадки в план';
+  btn.onclick=()=>{
+   const baseDate=$('startDate')?.value||'';
+   let added=0;
+   const addDay=(list,date)=>list.forEach(o=>{
+    if(!visits.some(v=>v.id===o.id&&v.date===date)){visits.push({id:o.id,date,zone:'Чистая зона',duration:60,reason:'Добавлено из ИИ-черновика поездки'});added++}
+   });
+   const parsed=dateMatch[0],parts=parsed.includes('-')?parsed.split('-'):[];
+   let d1=parts.length===3?parsed:baseDate;
+   let d2=d1;
+   if(d1){const dt=new Date(d1+'T12:00:00');dt.setDate(dt.getDate()+1);d2=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');}
+   addDay(day1,d1);addDay(day2,d2);autoUnscheduled=[];invalidateRoutes();render();btn.textContent='Добавлено площадок: '+added;btn.disabled=true;
+  };
+  box.appendChild(btn);
+ }
 }
 $('aiParseBtn')?.addEventListener('click',aiParseTrip);
 $('aiRequest')?.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter')aiParseTrip()});
