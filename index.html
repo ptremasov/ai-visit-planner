@@ -639,9 +639,25 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelect
 function aiParseTrip(){
  const raw=($('aiRequest')?.value||'').trim(),box=$('aiResult');
  if(!raw){box.style.display='block';box.innerHTML='<b>Напиши описание поездки.</b>';return}
- const textNorm=raw.toLocaleLowerCase('ru').replace(/ё/g,'е');
- const found=DB.objects.filter(o=>{const n=String(o.name||'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();return n.length>2&&textNorm.includes(n)});
- const unique=[...new Map(found.map(o=>[o.id,o])).values()];
+ const norm=v=>String(v||'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
+ const textNorm=norm(raw),tokens=textNorm.split(/\\s+/).filter(t=>t.length>=4);
+ const hasRegionOrel=/орловск|орле|орел/i.test(raw);
+ const aliases=[
+  {re:/\\bстроител[а-я]*\\b/i,match:o=>norm(o.name)==='офис строитель'},
+  {re:/\\bсеменков[а-я]*\\b/i,match:o=>norm(o.name).startsWith('семенково')&&norm(o.region).includes('орлов')},
+  {re:/\\bмохов[а-я]*\\b/i,match:o=>norm(o.name).startsWith('моховое')&&norm(o.region).includes('орлов')},
+  {re:/\\bновоселк[а-я]*\\b/i,match:o=>norm(o.name)==='новоселки зц'&&norm(o.region).includes('орлов')&&hasRegionOrel},
+  {re:/\\bкосул[а-я]*\\b/i,match:o=>norm(o.name).startsWith('косуличи')&&norm(o.region).includes('орлов')}
+ ];
+ const selected=new Map();
+ aliases.forEach(a=>{if(a.re.test(raw)){const o=DB.objects.find(a.match);if(o)selected.set(o.id,o)}});
+ // Дополнительный поиск по коротким формам названий. Общие слова вроде «офис» намеренно не используются без уточнения.
+ DB.objects.forEach(o=>{
+  const nameTokens=norm(o.name).split(/\\s+/);
+  const match=tokens.some(t=>t.length>=5&&nameTokens.some(n=>n.startsWith(t)||t.startsWith(n)));
+  if(match&&!selected.has(o.id))selected.set(o.id,o);
+ });
+ const unique=[...selected.values()];
  const startMatch=raw.match(/(?:из|стартую из|выезжаю из)\s+([А-ЯЁа-яё-]+)/i);
  const hotelMatch=raw.match(/(?:гостиниц\w*|отел\w*)[\s\S]{0,50}?(?:до|бюджет|за)\s*(\d[\d\s]*)\s*(?:₽|руб\w*)?/i);
  const timeMatch=raw.match(/(?:к|до)\s*(\d{1,2}:\d{2})/);
